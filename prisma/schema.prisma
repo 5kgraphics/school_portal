@@ -1,0 +1,1102 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// MULTIMODAL ACADEMIC PROGRAM INTEGRATION
+// ============================================
+// Supports: NCE (NCCE), Diploma (NBTE), B.Ed/B.Sc (NUC)
+// Each program has its own grading scale and level structure
+
+// Program Types
+enum ProgramType {
+  NCE      // Nigeria Certificate in Education (3 years, NCCE standard)
+  DIPLOMA  // National Diploma (2 years, NBTE standard)
+  B_ED     // Bachelor of Education (4 years, NUC standard)
+  B_SC     // Bachelor of Science (4 years, NUC standard)
+}
+
+// Course Categories
+enum CourseCategory {
+  GSE      // General Studies in Education (NCE)
+  GST      // General Studies (Degrees)
+  COMMON   // Common to all programs
+  CORE     // Core/compulsory courses
+  ELECTIVE // Optional courses
+}
+
+// Entry Modes
+enum EntryMode {
+  UTME         // Unified Tertiary Matriculation Examination
+  DIRECT_ENTRY // Direct Entry from NCE/Diploma
+  JAMB         // JAMB-based entry
+}
+
+// Grading Standards
+enum GradingStandard {
+  NCCE  // NCE programs (5-point, pass = 40%)
+  NUC   // Degree programs (5-point, pass = 45%)
+  NBTE  // Diploma programs (4-point, pass = 40%)
+}
+
+// Academic Sessions Configuration
+model AcademicSession {
+  id              String   @id @default(cuid())
+  session         String   @unique // e.g., "2024/2025"
+  currentSemester String   @default("1st Semester") // 1st Semester, 2nd Semester
+  isActive        Boolean  @default(true)
+  startDate       DateTime?
+  endDate         DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+// Program Configuration Model
+model Program {
+  id                String          @id @default(cuid())
+  type              ProgramType     @unique
+  name              String
+  fullName          String
+  award             String          // Certificate/Degree awarded
+  duration          Int             // Years
+  totalSemesters    Int
+  gradingStandard   GradingStandard
+  minPassMark       Int             // Minimum pass mark (40 or 45)
+  passGrade         String          // E for NCE/Diploma, D for Degrees
+  regulatoryBody    String
+  description       String?
+  isActive          Boolean         @default(true)
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  
+  // Relations
+  levels            ProgramLevel[]
+  courses           Course[]
+  students          Student[]
+}
+
+// Program Levels Configuration
+model ProgramLevel {
+  id          String      @id @default(cuid())
+  programId   String
+  program     Program     @relation(fields: [programId], references: [id])
+  code        String      // NCE I, ND I, 100L, etc.
+  name        String      // Full name
+  year        Int         // Year number (1, 2, 3, 4)
+  sequence    Int         // Order in progression
+  description String?
+  
+  @@unique([programId, code])
+  @@index([programId])
+}
+
+// Course Model
+model Course {
+  id           String         @id @default(cuid())
+  code         String         @unique // e.g., EDU101, GST102
+  title        String
+  creditUnit   Int
+  category     CourseCategory @default(CORE)
+  
+  // Program association (null for common courses)
+  programId    String?
+  program      Program?       @relation(fields: [programId], references: [id])
+  
+  // Level and semester
+  level        String         // NCE I, 100L, ND I, etc.
+  semester     String         @default("1st Semester")
+  
+  // Course details
+  description  String?
+  isActive     Boolean        @default(true)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  
+  // Relations
+  results      Result[]
+  registrations CourseRegistration[]
+  materials    CourseMaterial[]
+  examTimetables ExamTimetable[]
+  attendances  Attendance[]
+  assignments  Assignment[]
+
+  @@index([programId, level, semester])
+  @@index([category])
+}
+
+// Student Model (Updated with Program Support)
+model Student {
+  id                 String        @id @default(cuid())
+  applicationNumber  String        @unique
+  matricNumber       String?       @unique
+  fullName           String
+  email              String        @unique
+  phone              String
+  stateOfOrigin      String
+  course             String        // Course/Major name
+  password           String        // Hashed with bcrypt
+  status             String        @default("pending") // pending, approved, rejected
+  role               String        @default("student")
+  
+  // Program Association (NEW)
+  programType        ProgramType   @default(NCE)
+  programId          String?
+  program            Program?      @relation(fields: [programId], references: [id])
+  
+  // Entry Mode (NEW)
+  entryMode          EntryMode     @default(UTME)
+  
+  // Academic Progress Tracking
+  admissionSession   String?
+  currentSession     String?
+  currentSemester    String?       @default("1st Semester")
+  currentLevel       String?       @default("NCE I") // Dynamic based on program
+  completedSemesters Int           @default(0)
+  
+  // Profile Photo
+  photoUrl           String?       // Student passport photo URL
+  
+  // Timestamps
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  
+  // Relations
+  applications       Application[]
+  payments           Payment[]
+  registrations      SemesterRegistration[]
+  courseRegistrations CourseRegistration[]
+  results            Result[]
+  admissionLetter    AdmissionLetter?
+  levelProgressions  LevelProgression[]
+  applicationProgress ApplicationProgress?
+  studentFees        StudentFee[]
+  transcriptRequests TranscriptRequest[]
+  idCard             StudentIDCard?
+  graduationApplication GraduationApplication?
+  attendances        Attendance[]
+  submissions        Submission[]
+  paymentProofs      PaymentProof[]
+  activities         StudentActivity[]
+  notifications      StudentNotification[]
+
+  @@index([programType])
+  @@index([status])
+}
+
+// Application Model (Updated)
+model Application {
+  id                String      @id @default(cuid())
+  studentId         String
+  student           Student     @relation(fields: [studentId], references: [id])
+  applicationNumber String
+  session           String
+  semester          String      @default("1st Semester")
+  level             String      @default("NCE I") // Entry level based on program
+  status            String      @default("pending")
+  
+  // Program information
+  programType       ProgramType @default(NCE)
+  entryMode         EntryMode   @default(UTME)
+  
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+  
+  @@index([programType])
+}
+
+// Payment Model
+model Payment {
+  id          String   @id @default(cuid())
+  studentId   String
+  student     Student  @relation(fields: [studentId], references: [id])
+  invoiceId   String   @unique
+  amount      Float
+  purpose     String
+  session     String?
+  semester    String?
+  level       String?
+  status      String   @default("pending")
+  paymentDate DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@index([studentId, status])
+}
+
+// Semester Registration
+model SemesterRegistration {
+  id           String   @id @default(cuid())
+  studentId    String
+  student      Student  @relation(fields: [studentId], references: [id])
+  session      String
+  semester     String
+  level        String
+  status       String   @default("pending") // pending, submitted, approved, rejected
+  totalCreditUnits Int   @default(0)
+  registeredAt DateTime @default(now())
+  approvedAt   DateTime?
+  approvedBy   String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  
+  // Relations
+  courseRegistrations CourseRegistration[]
+  
+  @@unique([studentId, session, semester])
+  @@index([studentId, session, semester])
+}
+
+// Individual Course Registration
+model CourseRegistration {
+  id             String   @id @default(cuid())
+  studentId      String
+  student        Student  @relation(fields: [studentId], references: [id])
+  courseId       String
+  course         Course   @relation(fields: [courseId], references: [id])
+  
+  // Registration context
+  semesterRegistrationId String
+  semesterRegistration   SemesterRegistration @relation(fields: [semesterRegistrationId], references: [id])
+  
+  session        String
+  semester       String
+  level          String
+  
+  // Course details snapshot (for historical accuracy)
+  courseCode     String
+  courseTitle    String
+  creditUnit     Int
+  
+  // Status
+  status         String   @default("registered") // registered, dropped, completed
+  isCarryover    Boolean  @default(false)
+  originalSession String? // If carryover, the original session
+  
+  registeredAt   DateTime @default(now())
+  droppedAt      DateTime?
+  
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  
+  @@unique([studentId, courseId, session, semester])
+  @@index([studentId, session, semester])
+  @@index([courseId])
+}
+
+// Level Progression History
+model LevelProgression {
+  id               String   @id @default(cuid())
+  studentId        String
+  student          Student  @relation(fields: [studentId], references: [id])
+  previousLevel    String
+  newLevel         String
+  previousSemester String
+  session          String
+  promotedAt       DateTime @default(now())
+  promotedBy       String?
+  createdAt        DateTime @default(now())
+  
+  @@index([studentId])
+}
+
+// Admin Model
+model Admin {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  password  String
+  name      String
+  role      String   @default("admin")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Results Model (Updated with Course Association)
+model Result {
+  id           String   @id @default(cuid())
+  studentId    String
+  student      Student  @relation(fields: [studentId], references: [id])
+  session      String
+  semester     String
+  level        String
+  courseCode   String
+  courseTitle  String
+  creditUnit   Int
+  score        Int      // 0-100
+  grade        String   // A, B, C, D, E, F
+  gradePoint   Float    // Based on program grading standard
+  remarks      String?
+  uploadedBy   String
+  
+  // Program context for grading
+  programType  ProgramType @default(NCE)
+  
+  // Course association (NEW)
+  courseId     String?
+  course       Course?    @relation(fields: [courseId], references: [id])
+  
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  
+  @@index([studentId, session, semester, level])
+  @@index([programType])
+}
+
+// Admission Letters
+model AdmissionLetter {
+  id              String   @id @default(cuid())
+  studentId       String   @unique
+  student         Student  @relation(fields: [studentId], references: [id])
+  letterNumber    String   @unique
+  session         String
+  program         String
+  level           String   @default("NCE I")
+  programType     ProgramType @default(NCE)
+  emailSent       Boolean  @default(false)
+  emailSentAt     DateTime?
+  generatedAt     DateTime @default(now())
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+// Security: Failed Login Attempts Tracking
+model FailedLoginAttempt {
+  id           String   @id @default(cuid())
+  identifier   String
+  userType     String
+  ipAddress    String?
+  userAgent    String?
+  attemptCount Int      @default(1)
+  lastAttempt  DateTime @default(now())
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([identifier, userType])
+  @@index([lastAttempt])
+}
+
+// Security: Blocked Users
+model BlockedUser {
+  id              String    @id @default(cuid())
+  identifier      String
+  userType        String
+  blockCount      Int       @default(1)
+  blockDuration   Int
+  blockedAt       DateTime  @default(now())
+  blockExpiresAt  DateTime?
+  isPermanent     Boolean   @default(false)
+  reason          String?
+  unblockedBy     String?
+  unblockedAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([identifier, userType])
+  @@index([blockExpiresAt])
+}
+
+// User Session Tracking
+model UserSession {
+  id              String    @id @default(cuid())
+  userId          String
+  userType        String
+  identifier      String
+  userName        String
+  loginAt         DateTime  @default(now())
+  logoutAt        DateTime?
+  sessionDuration Int?
+  ipAddress       String?
+  userAgent       String?
+  isActive        Boolean   @default(true)
+  logoutReason    String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([userId, userType])
+  @@index([loginAt])
+  @@index([isActive])
+}
+
+// Application Progress Registration
+model ApplicationProgress {
+  id                    String   @id @default(cuid())
+  studentId             String   @unique
+  student               Student  @relation(fields: [studentId], references: [id])
+
+  // Personal Details
+  dateOfBirth           DateTime?
+  gender                String?
+  nationality           String?  @default("Nigerian")
+  religion              String?
+  maritalStatus         String?
+
+  // Contact Details
+  contactAddress        String?
+  permanentHomeAddress  String?
+  nextOfKinName         String?
+  nextOfKinPhone        String?
+  nextOfKinRelationship String?
+  nextOfKinAddress      String?
+
+  // Educational Background
+  highestQualification  String?
+  schoolAttended        String?
+  yearOfGraduation      String?
+  examNumber            String?
+  examYear              String?
+  subjectsPassed        String?
+
+  // O'Level Results
+  oLevelResults         String?
+
+  // JAMB Details
+  jambRegistrationNumber String?
+  jambScore             Int?
+  jambYear              String?
+
+  // Guardian/Parent Information
+  guardianName          String?
+  guardianPhone         String?
+  guardianEmail         String?
+  guardianOccupation    String?
+  guardianAddress       String?
+  relationshipToStudent String?
+
+  // Sponsorship Information
+  sponsorName           String?
+  sponsorPhone          String?
+  sponsorEmail          String?
+  sponsorAddress        String?
+  sponsorOccupation     String?
+
+  // Medical Information
+  bloodGroup            String?
+  genotype              String?
+  anyDisability         String?
+  disabilityDetails     String?
+  medicalConditions     String?
+
+  // Passport Photo
+  passportPhotoUrl      String?
+
+  // Progress Tracking
+  formCompleted         Boolean  @default(false)
+  documentsUploaded     Boolean  @default(false)
+  progressPercentage    Int      @default(0)
+
+  // Status
+  status                String   @default("incomplete")
+  submittedAt           DateTime?
+  verifiedAt            DateTime?
+  verifiedBy            String?
+
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([studentId])
+  @@index([status])
+}
+
+// Announcements System
+model Announcement {
+  id          String   @id @default(cuid())
+  title       String
+  content     String
+  type        String   @default("announcement")
+  priority    String   @default("normal")
+  targetAudience String @default("all")
+  
+  showOnHomepage Boolean @default(true)
+  showOnStudentPortal Boolean @default(true)
+  isPinned    Boolean  @default(false)
+  
+  status      String   @default("draft")
+  publishedAt DateTime?
+  
+  authorId    String
+  authorName  String
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  expiresAt   DateTime?
+
+  @@index([status])
+  @@index([type])
+  @@index([publishedAt])
+}
+
+// Admission Settings
+model AdmissionSetting {
+  id                    String   @id @default(cuid())
+  
+  isAdmissionOpen       Boolean  @default(true)
+  currentSession        String   @default("2024/2025")
+  currentSemester       String   @default("1st Semester")
+  
+  admissionStartDate    DateTime?
+  admissionEndDate      DateTime?
+  registrationStartDate DateTime?
+  registrationEndDate   DateTime?
+  
+  applicationFeeAmount  Float    @default(1000)
+  semesterRegFeeAmount  Float    @default(50000)
+  acceptanceFeeAmount   Float    @default(25000)
+  
+  admissionClosedMessage String?
+  
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  updatedBy             String?
+  
+  isActive              Boolean  @default(true)
+}
+
+// Fee Structure (Program-Specific)
+model FeeStructure {
+  id              String   @id @default(cuid())
+  
+  // Program association (null for general fees)
+  programType     String?  // NCE, DIPLOMA, B_ED, B_SC, or null for all
+  
+  // Fee details
+  feeName         String   // e.g., "Application Fee", "Tuition Fee", "Acceptance Fee"
+  feeType         String   // application, tuition, acceptance, library, lab, exam, etc.
+  amount          Float
+  
+  // Session/Semester specific
+  session         String?  // e.g., "2024/2025", null for all sessions
+  semester        String?  // e.g., "1st Semester", null for both semesters
+  level           String?  // e.g., "NCE I", "100L", null for all levels
+  
+  // Payment settings
+  isMandatory     Boolean  @default(true)
+  isRecurring     Boolean  @default(false) // Recurring every semester
+  dueDate         DateTime?
+  lateFee         Float    @default(0)
+  
+  // Status
+  isActive        Boolean  @default(true)
+  description     String?
+  
+  // Relations
+  studentFees     StudentFee[]
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  @@unique([programType, feeType, session, semester, level])
+  @@index([programType])
+  @@index([feeType])
+  @@index([session, semester])
+}
+
+// Student Fee Assessment
+model StudentFee {
+  id              String   @id @default(cuid())
+  
+  studentId       String
+  student         Student  @relation(fields: [studentId], references: [id])
+  
+  feeStructureId  String?
+  feeStructure    FeeStructure? @relation(fields: [feeStructureId], references: [id])
+  
+  // Fee details (snapshot at time of creation)
+  feeName         String
+  feeType         String
+  amount          Float
+  originalAmount  Float    // Before any waivers/discounts
+  
+  // Session context
+  session         String
+  semester        String?
+  level           String?
+  
+  // Payment status
+  status          String   @default("pending") // pending, partial, paid, waived
+  amountPaid      Float    @default(0)
+  balance         Float    @default(0)
+  
+  // Waiver/Discount
+  discountType    String?  // scholarship, staff_child, early_bird, etc.
+  discountAmount  Float    @default(0)
+  discountReason  String?
+  
+  // Payment tracking
+  paymentDueDate  DateTime?
+  paidAt          DateTime?
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  @@index([studentId, status])
+  @@index([session, semester])
+  @@index([feeType])
+}
+
+// Email Logs
+model EmailLog {
+  id          String   @id @default(cuid())
+  
+  recipientEmail String
+  recipientName  String?
+  recipientType  String
+  
+  subject     String
+  template    String?
+  content     String?
+  
+  status      String   @default("pending")
+  sentAt      DateTime?
+  errorMessage String?
+  
+  studentId   String?
+  adminId     String?
+  
+  createdAt   DateTime @default(now())
+
+  @@index([recipientEmail])
+  @@index([status])
+  @@index([createdAt])
+}
+
+// Result Upload Batch Log
+model ResultUploadBatch {
+  id          String   @id @default(cuid())
+  
+  fileName    String
+  uploadedBy  String
+  uploaderName String
+  
+  session     String
+  semester    String
+  level       String
+  programType ProgramType @default(NCE)
+  
+  totalRecords  Int     @default(0)
+  successCount  Int     @default(0)
+  errorCount    Int     @default(0)
+  
+  status      String   @default("processing")
+  errors      String?
+  
+  uploadedAt  DateTime @default(now())
+  completedAt DateTime?
+
+  @@index([uploadedBy])
+  @@index([session, semester, level])
+  @@index([programType])
+}
+
+// Transcript Request
+model TranscriptRequest {
+  id              String   @id @default(cuid())
+  
+  studentId       String
+  student         Student  @relation(fields: [studentId], references: [id])
+  
+  // Request details
+  requestType     String   @default("official") // official, student_copy, verification
+  purpose         String?  // Employment, Further Studies, etc.
+  
+  // Recipient information
+  recipientName   String?
+  recipientEmail  String?
+  recipientPhone  String?
+  recipientAddress String?
+  institutionName String?  // For official transcripts sent to institutions
+  
+  // Status tracking
+  status          String   @default("pending") // pending, processing, ready, dispatched, cancelled
+  processingFee   Float    @default(5000)
+  paymentStatus   String   @default("pending") // pending, paid
+  
+  // Processing details
+  requestedAt     DateTime @default(now())
+  processedAt     DateTime?
+  processedBy     String?
+  dispatchedAt    DateTime?
+  
+  // Document tracking
+  documentUrl     String?  // Generated transcript PDF URL
+  trackingNumber  String?  // For dispatched transcripts
+  
+  remarks         String?
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([studentId])
+  @@index([status])
+  @@index([requestedAt])
+}
+
+// Student ID Card
+model StudentIDCard {
+  id              String   @id @default(cuid())
+  
+  studentId       String   @unique
+  student         Student  @relation(fields: [studentId], references: [id])
+  
+  // Card details
+  cardNumber      String   @unique // Unique card identifier
+  issueDate       DateTime @default(now())
+  expiryDate      DateTime?
+  
+  // Status
+  status          String   @default("active") // active, expired, lost, replaced
+  isPrinted       Boolean  @default(false)
+  printedAt       DateTime?
+  printedBy       String?
+  
+  // Photo
+  photoUrl        String?
+  
+  // Replacement tracking
+  replacementCount Int    @default(0)
+  previousCardId  String?
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([studentId])
+  @@index([cardNumber])
+  @@index([status])
+}
+
+// Course Materials/Resources
+model CourseMaterial {
+  id              String   @id @default(cuid())
+  
+  courseId        String
+  course          Course   @relation(fields: [courseId], references: [id])
+  
+  // Material details
+  title           String
+  description     String?
+  materialType    String   @default("document") // document, video, audio, link, other
+  fileUrl         String?
+  fileName        String?
+  fileSize        Int?     // in bytes
+  externalUrl     String?  // for external links (YouTube, etc.)
+  
+  // Organization
+  weekNumber      Int?     // Week number in semester
+  topic           String?  // Topic title
+  
+  // Status
+  status          String   @default("active") // active, archived
+  isPublished     Boolean  @default(true)
+  
+  // Metadata
+  uploadedBy      String   // Admin ID
+  uploaderName    String
+  downloadCount   Int      @default(0)
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([courseId])
+  @@index([materialType])
+  @@index([status])
+}
+
+// Graduation Application
+model GraduationApplication {
+  id              String   @id @default(cuid())
+  
+  studentId       String   @unique
+  student         Student  @relation(fields: [studentId], references: [id])
+  
+  // Application details
+  session         String   // e.g., "2024/2025"
+  applicationDate DateTime @default(now())
+  
+  // Status
+  status          String   @default("pending") // pending, approved, rejected, graduated
+  
+  // Eligibility check
+  isEligible      Boolean  @default(false)
+  eligibilityNotes String? // Any issues preventing graduation
+  
+  // Academic summary at graduation
+  finalCGPA       Float?
+  classification  String?  // First Class, Second Class Upper, etc.
+  totalCreditUnits Int?
+  totalCourses    Int?
+  passedCourses   Int?
+  failedCourses   Int?
+  
+  // Clearance status
+  libraryCleared  Boolean  @default(false)
+  financeCleared  Boolean  @default(false)
+  hostelCleared   Boolean  @default(true) // Default true if no hostel system
+  departmentCleared Boolean @default(false)
+  
+  // Verification
+  verifiedBy      String?  // Admin ID
+  verifiedAt      DateTime?
+  
+  // Graduation ceremony
+  ceremonyAttended Boolean @default(false)
+  certificateIssued Boolean @default(false)
+  certificateNumber String?
+  certificateIssuedAt DateTime?
+  
+  // Remarks
+  remarks         String?
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([studentId])
+  @@index([status])
+  @@index([session])
+}
+
+// Exam Timetable
+model ExamTimetable {
+  id              String   @id @default(cuid())
+  
+  // Course association
+  courseId        String
+  course          Course   @relation(fields: [courseId], references: [id])
+  
+  // Exam details
+  examType        String   @default("regular") // regular, resit, supplementary
+  session         String   // e.g., "2024/2025"
+  semester        String   // e.g., "1st Semester"
+  
+  // Schedule
+  examDate        DateTime
+  startTime       String   // e.g., "09:00"
+  endTime         String   // e.g., "12:00"
+  venue           String?  // Exam hall/room
+  
+  // Status
+  status          String   @default("scheduled") // scheduled, ongoing, completed, postponed, cancelled
+  
+  // Metadata
+  instructions    String?  // Exam instructions
+  createdBy       String   // Admin ID
+  creatorName     String
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([courseId])
+  @@index([session, semester])
+  @@index([examDate])
+  @@index([status])
+}
+
+// Student Attendance
+model Attendance {
+  id              String   @id @default(cuid())
+  
+  studentId       String
+  student         Student  @relation(fields: [studentId], references: [id])
+  
+  courseId        String
+  course          Course   @relation(fields: [courseId], references: [id])
+  
+  // Attendance record
+  date            DateTime
+  status          String   @default("present") // present, absent, late, excused
+  remarks         String?
+  
+  // Metadata
+  recordedBy      String   // Admin/Lecturer ID
+  recorderName    String
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([studentId, courseId, date])
+  @@index([studentId])
+  @@index([courseId])
+  @@index([date])
+}
+
+// Assignment/Submission
+model Assignment {
+  id              String   @id @default(cuid())
+  
+  courseId        String
+  course          Course   @relation(fields: [courseId], references: [id])
+  
+  // Assignment details
+  title           String
+  description     String?
+  assignmentType  String   @default("homework") // homework, project, quiz, test
+  maxScore        Int      @default(100)
+  
+  // Schedule
+  dueDate         DateTime
+  allowLateSubmission Boolean @default(false)
+  latePenalty     Float    @default(0) // Percentage penalty per day
+  
+  // Status
+  status          String   @default("active") // active, closed, graded
+  
+  // Metadata
+  createdBy       String   // Admin/Lecturer ID
+  creatorName     String
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  submissions     Submission[]
+
+  @@index([courseId])
+  @@index([dueDate])
+  @@index([status])
+}
+
+// Assignment Submission
+model Submission {
+  id              String   @id @default(cuid())
+  
+  assignmentId    String
+  assignment      Assignment @relation(fields: [assignmentId], references: [id])
+  
+  studentId       String
+  student         Student  @relation(fields: [studentId], references: [id])
+  
+  // Submission details
+  content         String?  // Text content
+  fileUrl         String?  // Uploaded file URL
+  fileName        String?
+  fileSize        Int?
+  
+  // Grading
+  score           Float?
+  feedback        String?
+  gradedBy        String?
+  graderName      String?
+  gradedAt        DateTime?
+  
+  // Status
+  status          String   @default("submitted") // submitted, late, graded, returned
+  submittedAt     DateTime @default(now())
+  
+  // Late submission tracking
+  isLate          Boolean  @default(false)
+  penaltyApplied  Float    @default(0)
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([assignmentId, studentId])
+  @@index([assignmentId])
+  @@index([studentId])
+  @@index([status])
+}
+
+// Payment Proof Upload
+model PaymentProof {
+  id              String   @id @default(cuid())
+  
+  studentId       String
+  student         Student  @relation(fields: [studentId], references: [id])
+  
+  // Payment reference
+  paymentId       String?  // Link to existing payment (optional)
+  paymentPurpose  String   // What the payment is for
+  amount          Float    // Amount paid
+  
+  // Proof details
+  proofType       String   @default("bank_transfer") // bank_transfer, pos, online, other
+  proofUrl        String   // URL to uploaded proof image/document
+  fileName        String?
+  fileSize        Int?
+  
+  // Bank/payment details
+  bankName        String?
+  accountNumber   String?
+  accountName     String?
+  transactionRef  String?  // Transaction reference number
+  paymentDate     DateTime?
+  
+  // Verification
+  status          String   @default("pending") // pending, approved, rejected
+  reviewedBy      String?  // Admin ID
+  reviewedAt      DateTime?
+  rejectionReason String?
+  adminNotes      String?
+  
+  // Timestamps
+  uploadedAt      DateTime @default(now())
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([studentId])
+  @@index([status])
+  @@index([uploadedAt])
+}
+
+// Student Activity Log
+model StudentActivity {
+  id          String   @id @default(cuid())
+  
+  studentId   String
+  student     Student  @relation(fields: [studentId], references: [id])
+  
+  // Activity details
+  activityType String  // payment, registration, result_viewed, material_downloaded, etc.
+  title       String
+  description String?
+  
+  // Related entity (optional)
+  relatedId   String?  // ID of related entity (payment, course, etc.)
+  relatedType String?  // Type of related entity
+  
+  // Metadata
+  ipAddress   String?
+  userAgent   String?
+  
+  createdAt   DateTime @default(now())
+
+  @@index([studentId])
+  @@index([activityType])
+  @@index([createdAt])
+}
+
+// Student Notifications
+model StudentNotification {
+  id          String   @id @default(cuid())
+  
+  studentId   String
+  student     Student  @relation(fields: [studentId], references: [id])
+  
+  // Notification details
+  type        String   // payment, result, announcement, deadline, etc.
+  title       String
+  message     String
+  
+  // Related entity (optional)
+  relatedId   String?
+  relatedType String?
+  
+  // Status
+  isRead      Boolean  @default(false)
+  readAt      DateTime?
+  
+  // Actions
+  actionUrl   String?  // URL to take action
+  actionLabel String?  // Label for action button
+  
+  createdAt   DateTime @default(now())
+  expiresAt   DateTime?
+
+  @@index([studentId])
+  @@index([isRead])
+  @@index([createdAt])
+}
